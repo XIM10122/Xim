@@ -82,9 +82,23 @@ Notes:
 
 - `ANTHROPIC_AUTH_TOKEN` is sent as `Authorization: Bearer …`. `ANTHROPIC_API_KEY` is the
   alternative, sent as `x-api-key`; if both are set, `ANTHROPIC_AUTH_TOKEN` wins.
-- Instead of one `ANTHROPIC_MODEL` for everything, you can map each tier separately with
-  `ANTHROPIC_DEFAULT_OPUS_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL`, and
-  `ANTHROPIC_DEFAULT_HAIKU_MODEL`.
+- Instead of one `ANTHROPIC_MODEL` for everything, you can map each tier separately. Claude Code
+  routes its own work across tiers — the Haiku tier absorbs a high volume of cheap background calls,
+  so pointing it at a flash model matters more for cost than the Opus mapping does:
+
+  ```bash
+  export ANTHROPIC_DEFAULT_OPUS_MODEL="glm/glm-5.2"
+  export ANTHROPIC_DEFAULT_SONNET_MODEL="kmc/kimi-k2.6"
+  export ANTHROPIC_DEFAULT_HAIKU_MODEL="glm/glm-4.7-flash"
+  ```
+
+  Leave `ANTHROPIC_MODEL` unset when using per-tier mapping — it pins every tier to one model and
+  overrides the split. Confirm the ids exist on your instance before relying on them:
+
+  ```bash
+  curl -s http://localhost:20128/v1/models \
+    -H "Authorization: Bearer $ANTHROPIC_AUTH_TOKEN" | grep -o '"id":"[^"]*"'
+  ```
 - Claude Code reads these env vars **once at startup** — restart it after any change.
 - For a gateway on another machine, swap in that host (e.g. `http://192.168.0.15:20128`). Keep it on
   a trusted network: the dashboard holds your upstream provider keys.
