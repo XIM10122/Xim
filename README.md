@@ -91,3 +91,89 @@ Notes:
 
 Upstream reference:
 <https://github.com/diegosouzapw/OmniRoute/blob/main/docs/guides/CLAUDE-CODE-CONFIGURATION.md>
+
+## Obsidian
+
+Five ways to wire a vault to an agent. They differ in one thing: **where the agent runs**. Anything
+served on `127.0.0.1` is reachable only from the same machine as Obsidian — a cloud session
+(claude.ai/code, a container, a phone) cannot see it, no matter how the plugin is configured.
+
+| Method                          | Agent runs        | Obsidian must be open | Read | Write |
+| ------------------------------- | ----------------- | --------------------- | ---- | ----- |
+| Local REST API + MCP            | Same machine      | Yes                   | ✅   | ✅    |
+| Vault folder directly           | Same machine      | No                    | ✅   | ✅    |
+| Obsidian Git → GitHub           | Anywhere          | No                    | ✅   | ✅ (via PR) |
+| In-app plugin (Copilot, …)      | Inside Obsidian   | Yes                   | ✅   | ✅    |
+| `obsidian://` URI               | Same machine      | Yes                   | —    | ✅    |
+
+### 1. Local REST API + MCP — the live connection
+
+[Local REST API](https://github.com/coddingtonbear/obsidian-local-rest-api) exposes the running vault
+over HTTP and, since v4.0, ships a built-in MCP server on the same port. This is the option that
+talks to Obsidian *while it's open* — active note, commands, search, all of it.
+
+Install the plugin, then Settings → Local REST API → copy the API key.
+
+```bash
+# Claude Code, on the same machine as Obsidian
+claude mcp add --transport http obsidian https://127.0.0.1:27124/mcp/ \
+  --header "Authorization: Bearer <api-key>"
+```
+
+For Claude Desktop, add the same URL to its MCP config, or use the stdio bridge
+[mcp-obsidian](https://github.com/MarkusPfundstein/mcp-obsidian) if the client has no HTTP transport.
+
+Notes:
+
+- HTTPS on `27124` uses a **self-signed certificate**. If the client refuses it, either trust the
+  cert (the plugin offers a download) or enable the plain HTTP server and use
+  `http://127.0.0.1:27123/mcp/` — loopback only, so the traffic never leaves the machine.
+- Endpoints beyond MCP: `/vault/{path}`, `/active/`, `/search/`, `/commands/`, `/tags/`,
+  `/open/{path}`. Useful for shell scripts without an MCP client.
+- Keep the plugin current — v4.1.3 (June 2026) fixed an authenticated path-traversal bug.
+
+### 2. Point Claude Code at the vault folder
+
+A vault is just markdown on disk. No plugin, no port, no running app:
+
+```bash
+cd ~/Documents/MyVault && claude
+```
+
+Full read/write, works with Obsidian closed. What it *doesn't* get: the active note, the plugin API,
+or Obsidian's own search index. Frontmatter, `[[wikilinks]]`, and Dataview blocks are plain text —
+edit them and Obsidian picks the changes up on the next file watch.
+
+### 3. Obsidian Git → GitHub — the only route for cloud sessions
+
+For an agent that isn't on your machine, the vault has to come to it. Install the **Obsidian Git**
+community plugin, point it at a private repo, set auto-commit/push on an interval. The vault becomes
+an ordinary repo any remote session can clone, read, and open PRs against; pull in Obsidian to apply.
+
+Caveat: pushing a vault to a remote puts every note there. Use a private repo, and `.gitignore`
+anything you don't want mirrored (`.obsidian/workspace.json`, plugin caches, `.trash/`).
+
+### 4. Run the model inside Obsidian
+
+Flip the direction — instead of an agent reaching into the vault, put a chat panel in Obsidian and
+point it at OmniRoute. [Copilot](https://www.obsidiancopilot.com/en/docs/settings) and Smart Composer
+both accept any OpenAI-compatible endpoint:
+
+| Setting  | Value                       |
+| -------- | --------------------------- |
+| Base URL | `http://localhost:20128/v1` |
+| API key  | Dashboard → Endpoints       |
+| Model    | `auto`, or a model id       |
+
+Same gateway as everything else above — one set of provider keys, quota-aware fallback, and the
+vault never leaves the machine except as prompt content.
+
+### 5. `obsidian://` URI — one-off writes
+
+For scripts and shortcuts that just need to drop something in, no plugin required:
+
+```bash
+open "obsidian://new?vault=MyVault&file=Inbox/note&content=captured%20text"
+```
+
+`xdg-open` on Linux, `start` on Windows. Write-and-open only — there's no read side.
