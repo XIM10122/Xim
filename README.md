@@ -92,14 +92,41 @@ Notes:
   export ANTHROPIC_DEFAULT_HAIKU_MODEL="glm/glm-4.7-flash"
   ```
 
-  Leave `ANTHROPIC_MODEL` unset when using per-tier mapping — it pins every tier to one model and
-  overrides the split. Confirm the ids exist on your instance before relying on them:
+  Prefer leaving `ANTHROPIC_MODEL` unset when using per-tier mapping. The two control different
+  things: the `ANTHROPIC_DEFAULT_*_MODEL` variables define what the `opus` / `sonnet` / `haiku`
+  aliases resolve to, while `ANTHROPIC_MODEL` pins the main session model directly. Setting both
+  means the main session ignores the Opus and Sonnet mappings, though
+  `ANTHROPIC_DEFAULT_HAIKU_MODEL` still governs background functionality either way. Unset leaves
+  `/model` switching working across your mapped tiers.
+
+  Confirm the ids exist on your instance before relying on them:
 
   ```bash
   curl -s http://localhost:20128/v1/models \
     -H "Authorization: Bearer $ANTHROPIC_AUTH_TOKEN" | grep -o '"id":"[^"]*"'
   ```
 - Claude Code reads these env vars **once at startup** — restart it after any change.
+
+#### Gateway compatibility settings
+
+Claude Code tunes some request parameters from the model ID. Behind a gateway the IDs are
+gateway-specific names it doesn't recognize, so a few defaults need help:
+
+| Variable                        | Why it matters behind a gateway                                                                                                                                              |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CLAUDE_CODE_MAX_OUTPUT_TOKENS` | For unrecognized model IDs Claude Code requests **32000** output tokens. If an upstream model caps lower, requests fail. Set this to the smallest real cap among mapped models. |
+| `CLAUDE_CODE_DISABLE_THINKING`  | Set to `1` if the gateway or upstream rejects the `thinking` parameter — it omits the parameter entirely.                                                                       |
+| `ENABLE_TOOL_SEARCH`            | MCP tool search is disabled by default when `ANTHROPIC_BASE_URL` points at a non-first-party host. Set to `true` only if the gateway forwards `tool_reference` blocks.          |
+
+```bash
+export CLAUDE_CODE_MAX_OUTPUT_TOKENS=16384   # match your lowest-capped mapped model
+```
+
+Note that raising `CLAUDE_CODE_MAX_OUTPUT_TOKENS` shrinks the effective context window before
+auto-compaction triggers, so oversizing it is not free. `MAX_THINKING_TOKENS`, if you set it, is
+capped at one token below this value and never goes below 1024.
+
+Reference: <https://code.claude.com/docs/en/env-vars>
 - For a gateway on another machine, swap in that host (e.g. `http://192.168.0.15:20128`). Keep it on
   a trusted network: the dashboard holds your upstream provider keys.
 
